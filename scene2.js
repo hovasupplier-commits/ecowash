@@ -66,19 +66,21 @@ const VIEWS = {
   general: { pos: new THREE.Vector3(17, 4.5, 33), tgt: new THREE.Vector3(-3.4, -1.7, 0) },
   front:   { pos: new THREE.Vector3(0.4, 4, 22),  tgt: new THREE.Vector3(0.3, 2.5, -0.5) },
   back:    { pos: new THREE.Vector3(3, 5, -24),   tgt: new THREE.Vector3(0.3, 2.8, -1) },
-  flow:    { pos: new THREE.Vector3(9.5, 4.6, -21),   tgt: new THREE.Vector3(3.6, 3.7, -1.8) },
-  machine: { pos: new THREE.Vector3(5.6, 1.7, -6.2),  tgt: new THREE.Vector3(4.1, 0.8, -2.0) },
-  filter:  { pos: new THREE.Vector3(4.9, 1.9, -4.6),  tgt: new THREE.Vector3(3.2, 1.5, -1.8) },
-  pipe:    { pos: new THREE.Vector3(6.5, 4.4, -5.2),  tgt: new THREE.Vector3(3.2, 4.2, -1.8) },
-  tank:    { pos: new THREE.Vector3(6.8, 8.6, -4.8),  tgt: new THREE.Vector3(3.5, 7.3, -0.8) },
+  flow:      { pos: new THREE.Vector3(6.8, 8.6, -8.6),  tgt: new THREE.Vector3(3.5, 0.8, -1.9) },
+  machine:   { pos: new THREE.Vector3(5.8, 5.0, -5.6),  tgt: new THREE.Vector3(4.2, 0.7, -2.0) },
+  filter:    { pos: new THREE.Vector3(4.4, 4.2, -4.4),  tgt: new THREE.Vector3(3.2, 1.2, -1.8) },
+  container: { pos: new THREE.Vector3(4.8, 4.0, -4.8),  tgt: new THREE.Vector3(2.8, 0.5, -2.0) },
+  tap:       { pos: new THREE.Vector3(3.9, 3.0, -4.0),  tgt: new THREE.Vector3(2.8, 0.3, -2.3) },
 };
 camera.position.copy(VIEWS.general.pos); controls.target.copy(VIEWS.general.tgt);
 
 let tween = null;
+const fitK = () => THREE.MathUtils.clamp(1.3 / Math.max(0.3, camera.aspect), 1, 2.4);   // 1 en pantallas anchas; crece cuanto más angosta es la ventana
 function goTo(name, dur = 1.8) {
   const v = VIEWS[name]; if (!v) return;
   const s0 = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
   const s1 = new THREE.Spherical().setFromVector3(v.pos.clone().sub(v.tgt));
+  s1.radius *= fitK();                                            // ventana angosta o vertical: la cámara se aleja para que la escena no se corte por los lados
   let dth = s1.theta - s0.theta; dth = Math.atan2(Math.sin(dth), Math.cos(dth)); // giro por el lado corto
   tween = { t: 0, dur, s0, s1, dth, t0: controls.target.clone(), t1: v.tgt.clone() };
   controls.autoRotate = false;
@@ -90,20 +92,36 @@ const ease = k => 1 - Math.pow(1 - k, 4);
 const island = new THREE.Group(); scene.add(island);
 island.add(sunL, sunL.target);
 let flowMode = false;
-const tankWater = { mesh: null, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 0) };
 const translucent = [];       // materiales que se vuelven translúcidos en "ver funcionamiento"
 const shakeMeshes = [];       // lavadora
-const TANK_C = B(3.6, 0.7, 7.22);
+
+// Diseño anterior (tanque en la azotea y tubo de subida): se quita del modelo; lo reemplaza el sistema del boceto (buildWaterSystem)
+function removeOld(o) {
+  const n = o.material.name;
+  if (['TankCream', 'TankBlack', 'TankBlue', 'PipeBlue', 'Hose'].includes(n) && !o.name.startsWith('D_')) { o.visible = false; return true; }
+  const cut = test => {                                       // quita los triángulos cuyo centro cumple test(x, y, z) (coordenadas de three.js)
+    const g = o.geometry, ix = g.index, p = g.attributes.position, keep = [], c = new THREE.Vector3();
+    for (let i = 0; i < ix.count; i += 3) {
+      c.set(0, 0, 0); for (let k = 0; k < 3; k++) { const j = ix.getX(i + k); c.x += p.getX(j); c.y += p.getY(j); c.z += p.getZ(j); }
+      c.divideScalar(3);
+      if (!test(c.x, c.y, c.z)) keep.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
+    }
+    g.setIndex(keep);
+  };
+  if (n === 'Bracket' && o.name === 'Bracket') cut((x, y, z) => x > 3.0 && x < 3.4 && z < -1.55 && z > -1.95);   // soportes del filtro vertical y del tubo de subida
+  if (n === 'Concrete') cut((x, y, z) => y > 6);              // base del tanque de la azotea
+  return false;
+}
 
 loadGLB('models/casa.glb', (g) => {
   const m = g.scene;
   m.traverse(o => {
     if (!o.isMesh) return;
     const mt = o.material, n = mt.name;
+    if (removeOld(o)) return;
     const glass = mt.transparent;
     o.castShadow = !glass; o.receiveShadow = true;
     if (n === 'Glass' || n === 'GlassDark') { mt.depthWrite = false; mt.metalness = 0.1; mt.roughness = 0.05; }
-    if (n === 'TankCream' || n === 'PipeBlue' || n === 'Hose') translucent.push(mt);
     if (/^M(White|Gray|Dark|Knob)$/.test(n) && !o.name.startsWith('D_')) shakeMeshes.push(o);
     if (mt.userData.done) return; mt.userData.done = true;      // cada material se configura una sola vez
     if (n === 'Plant') { mt.side = THREE.DoubleSide; mt.roughness = 1; mt.envMapIntensity = 0.45; mt.color.setRGB(0.72, 0.85, 0.6); leafShader(mt); }
@@ -114,7 +132,7 @@ loadGLB('models/casa.glb', (g) => {
   });
   island.add(m);
   m.traverse(o => { if (o.isMesh && o.name === 'island_grass') addGrass(o); });
-  addWater();
+  buildWaterSystem();
   Promise.allSettled([rockTex, groundTex, hdrDone, ...Object.values(houseTex)]).then(() => { ready(); renderer.shadowMap.needsUpdate = true; });   // espera texturas y cielo antes de mostrar
 });
 
@@ -315,38 +333,100 @@ function addGrass(grass) {
 }
 
 
-/* ---------- agua dentro del tanque ---------- */
-function addWater() {
-  const geo = new THREE.CylinderGeometry(0.56, 0.56, 1.46, 40, 1); geo.rotateZ(Math.PI / 2);
-  const mat = new THREE.MeshPhysicalMaterial({ color: 0x3fb4ff, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.85,
-    clippingPlanes: [tankWater.plane], clipShadows: true });
-  const w = new THREE.Mesh(geo, mat); w.position.copy(TANK_C); w.visible = false;
-  island.add(w); tankWater.mesh = w;
+/* ---------- sistema de agua del boceto: lavadora → manguera → filtro pegado a la pared → contenedor en el suelo con llave ---------- */
+// (coordenadas en unidades de Blender; B() las convierte a three.js)
+const CONT = { x: 2.8, y: 1.9, r: 0.3, h: 0.9 };            // contenedor apoyado en el piso del patio
+const FILTER_C = B(3.2, 1.8, 1.3);                           // el filtro va horizontal, pegado a la pared trasera
+const HOSE_PTS = [B(3.83, 2.05, 0.35), B(3.62, 2.08, 0.4), B(3.52, 1.98, 0.7), B(3.66, 1.86, 1.05), B(3.76, 1.8, 1.3)];
+const waterLevel = { mesh: null, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 0) };
+const tapDrops = [];
+const mats = {
+  pipe:  new THREE.MeshStandardMaterial({ color: 0x1f7bd8, roughness: 0.35, metalness: 0.1 }),
+  hose:  new THREE.MeshStandardMaterial({ color: 0x4a4f57, roughness: 0.6 }),
+  brass: new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.3, metalness: 0.9 }),
+  red:   new THREE.MeshStandardMaterial({ color: 0xd0403a, roughness: 0.5 }),
+  clamp: new THREE.MeshStandardMaterial({ color: 0xb9bec7, roughness: 0.3, metalness: 0.8 }),
+  lid:   new THREE.MeshStandardMaterial({ color: 0x1b4fb0, roughness: 0.5 }),
+  jug:   new THREE.MeshPhysicalMaterial({ color: 0xcfe6ff, roughness: 0.15, transparent: true, opacity: 0.42, depthWrite: false }),
+};
+translucent.push(mats.pipe, mats.hose);
+
+function addMesh(geo, mat, pos, shadow = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.copy(pos); m.castShadow = shadow; m.receiveShadow = true; island.add(m); return m;
+}
+function cylBetween(a, b, r, mat) {                          // cilindro entre dos puntos
+  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
+  const m = addMesh(new THREE.CylinderGeometry(r, r, len, 16), mat, a.clone().addScaledVector(d, 0.5));
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return m;
 }
 
-/* ---------- filtro ECO WASH instalado en la pared ---------- */
-const filterAnchor = B(3.2, 1.8, 1.0 + 0.493);
+function buildWaterSystem() {
+  // manguera desde el desagüe de la lavadora hasta la entrada del filtro
+  island.add(Object.assign(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal'), 48, 0.035, 10, false), mats.hose), { castShadow: true }));
+
+  // filtro: collarines de unión en los extremos, abrazaderas y soportes a la pared
+  cylBetween(B(3.69, 1.8, 1.3), B(3.77, 1.8, 1.3), 0.048, mats.clamp);   // entrada (derecha)
+  cylBetween(B(2.63, 1.8, 1.3), B(2.71, 1.8, 1.3), 0.048, mats.clamp);   // salida (izquierda)
+  for (const x of [2.95, 3.45]) {
+    cylBetween(B(x - 0.025, 1.8, 1.3), B(x + 0.025, 1.8, 1.3), 0.118, mats.clamp);
+    addMesh(new THREE.BoxGeometry(0.07, 0.06, 0.095), mats.clamp, B(x, 1.645, 1.3));
+  }
+
+  // salida del filtro: tubo que baja directo al contenedor
+  cylBetween(B(2.64, 1.8, 1.3), B(2.64, 1.8, 0.98), 0.03, mats.pipe);
+  addMesh(new THREE.SphereGeometry(0.042, 12, 8), mats.pipe, B(2.64, 1.8, 1.3));
+
+  // contenedor: cuerpo translúcido, tapa, base y aros
+  const c = (z) => B(CONT.x, CONT.y, z);
+  addMesh(new THREE.CylinderGeometry(CONT.r, CONT.r, CONT.h, 40), mats.jug, c(0.05 + CONT.h / 2), false);
+  addMesh(new THREE.CylinderGeometry(CONT.r + 0.02, CONT.r + 0.02, 0.05, 40), mats.lid, c(0.075));
+  addMesh(new THREE.CylinderGeometry(CONT.r + 0.012, CONT.r + 0.012, 0.06, 40), mats.lid, c(0.98));
+  for (const z of [0.35, 0.65]) addMesh(new THREE.CylinderGeometry(CONT.r + 0.006, CONT.r + 0.006, 0.02, 40), mats.lid, c(z), false);
+
+  // agua dentro del contenedor (se recorta con un plano para que "suba" el nivel)
+  const water = new THREE.Mesh(new THREE.CylinderGeometry(CONT.r - 0.03, CONT.r - 0.03, 0.8, 32),
+    new THREE.MeshPhysicalMaterial({ color: 0x3fb4ff, roughness: 0.05, transparent: true, opacity: 0.85, clippingPlanes: [waterLevel.plane] }));
+  water.position.copy(c(0.47)); water.visible = false; island.add(water); waterLevel.mesh = water;
+
+  // llave en la parte baja del frente (hacia el patio): cuerpo, pico hacia abajo y manija en T
+  const tz = 0.3, ty = CONT.y + CONT.r;
+  cylBetween(B(CONT.x, ty - 0.02, tz), B(CONT.x, ty + 0.2, tz), 0.03, mats.brass);
+  addMesh(new THREE.SphereGeometry(0.036, 12, 8), mats.brass, B(CONT.x, ty + 0.2, tz));
+  cylBetween(B(CONT.x, ty + 0.2, tz), B(CONT.x, ty + 0.2, tz - 0.1), 0.026, mats.brass);
+  cylBetween(B(CONT.x, ty + 0.1, tz + 0.02), B(CONT.x, ty + 0.1, tz + 0.1), 0.012, mats.brass);
+  addMesh(new THREE.BoxGeometry(0.14, 0.022, 0.022), mats.red, B(CONT.x, ty + 0.1, tz + 0.11));
+
+  // gotas que salen de la llave (solo se ven cuando corre el agua)
+  for (let i = 0; i < 4; i++) {
+    const d = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), new THREE.MeshBasicMaterial({ color: 0x35b6ff, toneMapped: false }));
+    d.position.copy(B(CONT.x, ty + 0.2, tz - 0.1)); d.visible = false; island.add(d); tapDrops.push(d);
+  }
+}
+
+/* ---------- filtro ECO WASH instalado en la pared, en horizontal (entra por la derecha, sale por la izquierda) ---------- */
 loadFilter(renderer).then(({ group, height }) => {
-  group.scale.setScalar(0.986 / height);
-  group.position.copy(filterAnchor);
-  group.rotation.y = Math.PI; // el logo mira hacia el patio, no hacia la pared
+  const pivot = new THREE.Group();
+  pivot.position.copy(FILTER_C);
+  pivot.rotation.z = Math.PI / 2;                 // eje vertical del modelo → horizontal; la boquilla (salida) queda a la izquierda
+  pivot.scale.setScalar(0.986 / height);
+  group.rotation.y = Math.PI;                     // el logo mira hacia el patio, no hacia la pared
   group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  island.add(group);
+  pivot.add(group); island.add(pivot);
 });
 
-/* ---------- recorrido del agua: lavadora -> filtro -> tubo -> tanque ---------- */
-const hose = new THREE.CatmullRomCurve3([B(3.83, 2.05, 0.35), B(3.62, 2.05, 0.35), B(3.36, 1.96, 0.46), B(3.2, 1.8, 0.72), B(3.2, 1.8, 1.0)], false, 'centripetal').getPoints(40);
-const path = hose.concat([B(3.2, 1.8, 1.5), B(3.2, 1.8, 1.99), B(3.2, 1.8, 7.22), B(3.2, 1.3, 7.22)]);
+/* ---------- recorrido del agua: lavadora → manguera → filtro → contenedor ---------- */
+const hose = new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal').getPoints(40);
+const path = hose.concat([B(3.693, 1.8, 1.3), B(2.707, 1.8, 1.3), B(2.64, 1.8, 1.3), B(2.64, 1.8, 0.72)]);
 const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + path[i].distanceTo(path[i - 1]));
 const TOTAL = cum[cum.length - 1];
-const S_IN = cum[hose.length - 1], S_OUT = cum[hose.length + 1];     // entrada y salida del filtro
+const S_IN = cum[hose.length], S_OUT = cum[hose.length + 1];         // entrada y salida del filtro
 function pathAt(s, out) {
   let lo = 0, hi = cum.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= s) lo = mid; else hi = mid; }
   const k = (s - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);
   return out.lerpVectors(path[lo], path[hi], k);
 }
-const NP = 120;
+const NP = 70;
 const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(0.024, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), NP);
 drops.visible = false; drops.frustumCulled = false; island.add(drops);
 const DIRTY = new THREE.Color(0xdfe4e8), CLEAN = new THREE.Color(0x35b6ff);
@@ -355,9 +435,9 @@ const tmpV = new THREE.Vector3(), tmpC = new THREE.Color(), tmpO = new THREE.Obj
 /* ---------- etiquetas ---------- */
 const TAGS = [
   { id: 'machine', text: 'Lavadora', sub: 'Descarga agua con jabón', at: B(4.3, 2.05, 1.1) },
-  { id: 'filter',  text: 'Filtro ECO WASH', sub: 'Fijo en la pared, retiene residuos', at: B(3.2, 1.8, 1.55) },
-  { id: 'pipe',    text: 'Tubo de subida', sub: 'Lleva el agua tratada hacia arriba', at: B(3.2, 1.8, 4.2) },
-  { id: 'tank',    text: 'Tanque de la azotea', sub: 'Almacena el agua para reutilizarla', at: B(3.6, 0.7, 7.95) },
+  { id: 'filter',  text: 'Filtro ECO WASH', sub: 'Pegado a la pared, retiene residuos', at: B(3.2, 1.8, 1.55) },
+  { id: 'container', text: 'Contenedor', sub: 'Recibe el agua ya filtrada', at: B(2.8, 1.9, 1.02) },
+  { id: 'tap',     text: 'Llave', sub: 'Abre y sale el agua para reutilizarla', at: B(2.8, 2.45, 0.3) },
 ];
 const labels = document.getElementById('labels');
 TAGS.forEach(t => {
@@ -369,14 +449,14 @@ TAGS.forEach(t => {
 /* ---------- modos / UI ---------- */
 function setFlow(on) {
   flowMode = on; sec.classList.toggle('flow', on);
-  drops.visible = on; if (tankWater.mesh) tankWater.mesh.visible = on;
-  translucent.forEach(m => { m.transparent = on || m.name === 'Glass'; m.opacity = on ? (m.name === 'TankCream' ? 0.28 : 0.35) : 1; m.depthWrite = !on; m.needsUpdate = true; });
+  drops.visible = on; if (waterLevel.mesh) waterLevel.mesh.visible = on; tapDrops.forEach(d => { d.visible = false; });
+  translucent.forEach(m => { m.transparent = on; m.opacity = on ? 0.35 : 1; m.depthWrite = !on; m.needsUpdate = true; });
   if (on) startT = clock.getElapsedTime();
 }
 let startT = 0;
 document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => {
   const v = b.dataset.go;
-  setFlow(v === 'flow' || ['machine', 'filter', 'pipe', 'tank'].includes(v) ? true : false);
+  setFlow(v === 'flow' || ['machine', 'filter', 'container', 'tap'].includes(v) ? true : false);
   goTo(v);
   document.querySelectorAll('[data-go]').forEach(x => x.classList.toggle('on', x === b));
 }));
@@ -384,7 +464,11 @@ canvas.addEventListener('pointerdown', () => { controls.autoRotate = false; twee
 
 /* ---------- loop (solo cuando la sección está a la vista) ---------- */
 let visible = false, loaded = false;
-const ready = () => { loaded = true; sec.classList.add('ready'); controls.autoRotate = !reduce; };
+const ready = () => {
+  resize();
+  const k = fitK(); if (k > 1) camera.position.sub(controls.target).multiplyScalar(k).add(controls.target);   // encuadre inicial según la ventana
+  loaded = true; sec.classList.add('ready'); controls.autoRotate = !reduce;
+};
 new IntersectionObserver(([e]) => { visible = e.isIntersecting; }, { threshold: 0.05 }).observe(sec);
 
 let rw = 0, rh = 0;
@@ -432,9 +516,13 @@ function tick() {
       drops.setColorAt(i, tmpC.copy(DIRTY).lerp(CLEAN, k));
     }
     drops.instanceMatrix.needsUpdate = true; if (drops.instanceColor) drops.instanceColor.needsUpdate = true;
-    // nivel del tanque
-    const level = 0.18 + 0.7 * (((el * 0.03) % 1));
-    tankWater.plane.constant = island.position.y + TANK_C.y - 0.56 + level * 1.12;
+    // nivel del contenedor: sube y vuelve a empezar (y la llave gotea mientras haya agua)
+    const level = 0.12 + 0.72 * ((el * 0.045) % 1);
+    waterLevel.plane.constant = island.position.y + 0.07 + level * 0.8;
+    tapDrops.forEach((d, i) => {
+      const ph = (el * 1.7 + i / tapDrops.length) % 1, ty = 0.2 - ph * ph * 0.14;
+      d.visible = level > 0.2; d.position.y = island.position.y * 0 + ty;
+    });
     // vibración de la lavadora
     const sh = Math.sin(t * 38) * 0.0018;
     shakeMeshes.forEach(m => { m.position.x = sh; m.position.z = -sh; });
@@ -454,6 +542,7 @@ function tick() {
   renderer.render(scene, camera);
 }
 resize(); tick();
+
 
 
 

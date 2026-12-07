@@ -68,7 +68,7 @@ const VIEWS = {
   back:    { pos: new THREE.Vector3(3, 5, -24),   tgt: new THREE.Vector3(0.3, 2.8, -1) },
   flow:      { pos: new THREE.Vector3(6.8, 8.6, -8.6),  tgt: new THREE.Vector3(3.5, 0.8, -1.9) },
   machine:   { pos: new THREE.Vector3(5.8, 5.0, -5.6),  tgt: new THREE.Vector3(4.2, 0.7, -2.0) },
-  filter:    { pos: new THREE.Vector3(4.4, 4.2, -4.4),  tgt: new THREE.Vector3(3.2, 1.2, -1.8) },
+  filter:    { pos: new THREE.Vector3(4.6, 4.0, -4.6),  tgt: new THREE.Vector3(3.3, 1.5, -1.8) },
   container: { pos: new THREE.Vector3(4.8, 4.0, -4.8),  tgt: new THREE.Vector3(2.8, 0.5, -2.0) },
   tap:       { pos: new THREE.Vector3(3.9, 3.0, -4.0),  tgt: new THREE.Vector3(2.8, 0.3, -2.3) },
 };
@@ -336,8 +336,9 @@ function addGrass(grass) {
 /* ---------- sistema de agua del boceto: lavadora → manguera → filtro pegado a la pared → contenedor en el suelo con llave ---------- */
 // (coordenadas en unidades de Blender; B() las convierte a three.js)
 const CONT = { x: 2.8, y: 1.9, r: 0.3, h: 0.9 };            // contenedor apoyado en el piso del patio
-const FILTER_C = B(3.2, 1.8, 1.3);                           // el filtro va horizontal, pegado a la pared trasera
-const HOSE_PTS = [B(3.83, 2.05, 0.35), B(3.62, 2.08, 0.4), B(3.52, 1.98, 0.7), B(3.66, 1.86, 1.05), B(3.76, 1.8, 1.3)];
+const FX = 3.35;                                              // posición del filtro sobre la pared (eje x)
+const FILTER_C = B(FX, 1.8, 1.493);                          // el filtro va vertical, pegado a la pared trasera (entra abajo, sale arriba)
+const HOSE_PTS = [B(3.83, 2.05, 0.35), B(3.66, 2.08, 0.38), B(3.55, 1.98, 0.6), B(3.42, 1.86, 0.82), B(FX, 1.8, 0.94)];
 const waterLevel = { mesh: null, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 0) };
 const tapDrops = [];
 const mats = {
@@ -365,16 +366,21 @@ function buildWaterSystem() {
   island.add(Object.assign(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal'), 48, 0.035, 10, false), mats.hose), { castShadow: true }));
 
   // filtro: collarines de unión en los extremos, abrazaderas y soportes a la pared
-  cylBetween(B(3.69, 1.8, 1.3), B(3.77, 1.8, 1.3), 0.048, mats.clamp);   // entrada (derecha)
-  cylBetween(B(2.63, 1.8, 1.3), B(2.71, 1.8, 1.3), 0.048, mats.clamp);   // salida (izquierda)
-  for (const x of [2.95, 3.45]) {
-    cylBetween(B(x - 0.025, 1.8, 1.3), B(x + 0.025, 1.8, 1.3), 0.118, mats.clamp);
-    addMesh(new THREE.BoxGeometry(0.07, 0.06, 0.095), mats.clamp, B(x, 1.645, 1.3));
+  cylBetween(B(FX, 1.8, 0.93), B(FX, 1.8, 1.0), 0.048, mats.clamp);      // entrada (abajo)
+  cylBetween(B(FX, 1.8, 1.986), B(FX, 1.8, 2.056), 0.048, mats.clamp);   // salida (arriba)
+  for (const z of [1.2, 1.8]) {
+    cylBetween(B(FX, 1.8, z - 0.025), B(FX, 1.8, z + 0.025), 0.118, mats.clamp);
+    addMesh(new THREE.BoxGeometry(0.07, 0.06, 0.095), mats.clamp, B(FX, 1.645, z));
   }
 
-  // salida del filtro: tubo que baja directo al contenedor
-  cylBetween(B(2.64, 1.8, 1.3), B(2.64, 1.8, 0.98), 0.03, mats.pipe);
-  addMesh(new THREE.SphereGeometry(0.042, 12, 8), mats.pipe, B(2.64, 1.8, 1.3));
+  // salida del filtro: sube un poco, cruza hacia el contenedor y baja directo a su tapa
+  cylBetween(B(FX, 1.8, 2.056), B(FX, 1.8, 2.25), 0.03, mats.pipe);
+  addMesh(new THREE.SphereGeometry(0.042, 12, 8), mats.pipe, B(FX, 1.8, 2.25));
+  cylBetween(B(FX, 1.8, 2.25), B(2.75, 1.8, 2.25), 0.03, mats.pipe);
+  addMesh(new THREE.SphereGeometry(0.042, 12, 8), mats.pipe, B(2.75, 1.8, 2.25));
+  cylBetween(B(2.75, 1.8, 2.25), B(2.75, 1.8, 0.98), 0.03, mats.pipe);
+  cylBetween(B(3.05, 1.8, 2.25 - 0.025), B(3.05, 1.8, 2.25 + 0.025), 0.045, mats.clamp);   // soporte del tramo horizontal
+  addMesh(new THREE.BoxGeometry(0.06, 0.06, 0.095), mats.clamp, B(3.05, 1.645, 2.25));
 
   // contenedor: cuerpo translúcido, tapa, base y aros
   const c = (z) => B(CONT.x, CONT.y, z);
@@ -403,11 +409,10 @@ function buildWaterSystem() {
   }
 }
 
-/* ---------- filtro ECO WASH instalado en la pared, en horizontal (entra por la derecha, sale por la izquierda) ---------- */
+/* ---------- filtro ECO WASH instalado en la pared, en vertical (la rosca de entrada abajo, la boquilla de salida arriba) ---------- */
 loadFilter(renderer).then(({ group, height }) => {
   const pivot = new THREE.Group();
-  pivot.position.copy(FILTER_C);
-  pivot.rotation.z = Math.PI / 2;                 // eje vertical del modelo → horizontal; la boquilla (salida) queda a la izquierda
+  pivot.position.copy(FILTER_C);                  // el modelo ya viene con el eje vertical y la boquilla arriba: no se gira
   pivot.scale.setScalar(0.986 / height);
   group.rotation.y = Math.PI;                     // el logo mira hacia el patio, no hacia la pared
   group.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -416,7 +421,7 @@ loadFilter(renderer).then(({ group, height }) => {
 
 /* ---------- recorrido del agua: lavadora → manguera → filtro → contenedor ---------- */
 const hose = new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal').getPoints(40);
-const path = hose.concat([B(3.693, 1.8, 1.3), B(2.707, 1.8, 1.3), B(2.64, 1.8, 1.3), B(2.64, 1.8, 0.72)]);
+const path = hose.concat([B(FX, 1.8, 1.0), B(FX, 1.8, 1.986), B(FX, 1.8, 2.25), B(2.75, 1.8, 2.25), B(2.75, 1.8, 0.72)]);
 const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + path[i].distanceTo(path[i - 1]));
 const TOTAL = cum[cum.length - 1];
 const S_IN = cum[hose.length], S_OUT = cum[hose.length + 1];         // entrada y salida del filtro
@@ -435,7 +440,7 @@ const tmpV = new THREE.Vector3(), tmpC = new THREE.Color(), tmpO = new THREE.Obj
 /* ---------- etiquetas ---------- */
 const TAGS = [
   { id: 'machine', text: 'Lavadora', sub: 'Descarga agua con jabón', at: B(4.3, 2.05, 1.1) },
-  { id: 'filter',  text: 'Filtro ECO WASH', sub: 'Pegado a la pared, retiene residuos', at: B(3.2, 1.8, 1.55) },
+  { id: 'filter',  text: 'Filtro ECO WASH', sub: 'Pegado a la pared, retiene residuos', at: B(FX, 1.8, 1.5) },
   { id: 'container', text: 'Contenedor', sub: 'Recibe el agua ya filtrada', at: B(2.8, 1.9, 1.02) },
   { id: 'tap',     text: 'Llave', sub: 'Abre y sale el agua para reutilizarla', at: B(2.8, 2.45, 0.3) },
 ];

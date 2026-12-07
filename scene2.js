@@ -66,11 +66,11 @@ const VIEWS = {
   general: { pos: new THREE.Vector3(17, 4.5, 33), tgt: new THREE.Vector3(-3.4, -1.7, 0) },
   front:   { pos: new THREE.Vector3(0.4, 4, 22),  tgt: new THREE.Vector3(0.3, 2.5, -0.5) },
   back:    { pos: new THREE.Vector3(3, 5, -24),   tgt: new THREE.Vector3(0.3, 2.8, -1) },
-  flow:      { pos: new THREE.Vector3(6.8, 8.6, -8.6),  tgt: new THREE.Vector3(3.5, 0.8, -1.9) },
-  machine:   { pos: new THREE.Vector3(5.8, 5.0, -5.6),  tgt: new THREE.Vector3(4.2, 0.7, -2.0) },
-  filter:    { pos: new THREE.Vector3(4.6, 4.0, -4.6),  tgt: new THREE.Vector3(3.3, 1.5, -1.8) },
-  container: { pos: new THREE.Vector3(4.8, 4.0, -4.8),  tgt: new THREE.Vector3(2.8, 0.5, -2.0) },
-  tap:       { pos: new THREE.Vector3(3.9, 3.0, -4.0),  tgt: new THREE.Vector3(2.8, 0.3, -2.3) },
+  flow:      { pos: new THREE.Vector3(7.0, 8.4, -8.6),  tgt: new THREE.Vector3(3.7, 1.2, -1.9) },
+  machine:   { pos: new THREE.Vector3(6.2, 5.0, -5.6),  tgt: new THREE.Vector3(4.2, 0.7, -2.0) },
+  filter:    { pos: new THREE.Vector3(5.2, 4.4, -4.8),  tgt: new THREE.Vector3(3.4, 1.9, -1.8) },
+  container: { pos: new THREE.Vector3(5.4, 3.8, -5.0),  tgt: new THREE.Vector3(3.35, 0.8, -1.95) },
+  tap:       { pos: new THREE.Vector3(4.6, 2.8, -4.2),  tgt: new THREE.Vector3(3.35, 0.3, -2.3) },
 };
 camera.position.copy(VIEWS.general.pos); controls.target.copy(VIEWS.general.tgt);
 
@@ -335,10 +335,13 @@ function addGrass(grass) {
 
 /* ---------- sistema de agua del boceto: lavadora → manguera → filtro pegado a la pared → contenedor en el suelo con llave ---------- */
 // (coordenadas en unidades de Blender; B() las convierte a three.js)
-const CONT = { x: 2.8, y: 1.9, r: 0.3, h: 0.9 };            // contenedor apoyado en el piso del patio
 const FX = 3.35;                                              // posición del filtro sobre la pared (eje x)
-const FILTER_C = B(FX, 1.8, 1.493);                          // el filtro va vertical, pegado a la pared trasera (entra abajo, sale arriba)
-const HOSE_PTS = [B(3.83, 2.05, 0.35), B(3.66, 2.08, 0.38), B(3.55, 1.98, 0.6), B(3.42, 1.86, 0.82), B(FX, 1.8, 0.94)];
+const CONT = { x: FX, y: 1.9, r: 0.3, h: 0.9 };              // contenedor en el piso, justo DEBAJO del filtro
+const F_BOT = 1.45, F_TOP = F_BOT + 0.986;                    // el filtro va vertical y pegado a la pared, por encima del contenedor
+const FILTER_C = B(FX, 1.8, F_BOT + 0.493);
+// La manguera de la lavadora sube por un costado y entra al filtro por ARRIBA; el agua baja por el filtro y sale por ABAJO
+// directo al contenedor que está justo debajo.
+const HOSE_PTS = [B(3.83, 2.05, 0.35), B(3.82, 2.1, 0.7), B(3.8, 2.02, 1.4), B(3.76, 1.94, 2.1), B(3.62, 1.86, F_TOP + 0.3), B(FX + 0.1, 1.82, F_TOP + 0.24), B(FX, 1.8, F_TOP + 0.06)];
 const waterLevel = { mesh: null, plane: new THREE.Plane(new THREE.Vector3(0, -1, 0), 0) };
 const tapDrops = [];
 const mats = {
@@ -363,24 +366,20 @@ function cylBetween(a, b, r, mat) {                          // cilindro entre d
 
 function buildWaterSystem() {
   // manguera desde el desagüe de la lavadora hasta la entrada del filtro
-  island.add(Object.assign(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal'), 48, 0.035, 10, false), mats.hose), { castShadow: true }));
+  island.add(Object.assign(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal'), 90, 0.035, 10, false), mats.hose), { castShadow: true }));
 
   // filtro: collarines de unión en los extremos, abrazaderas y soportes a la pared
-  cylBetween(B(FX, 1.8, 0.93), B(FX, 1.8, 1.0), 0.048, mats.clamp);      // entrada (abajo)
-  cylBetween(B(FX, 1.8, 1.986), B(FX, 1.8, 2.056), 0.048, mats.clamp);   // salida (arriba)
-  for (const z of [1.2, 1.8]) {
+  cylBetween(B(FX, 1.8, F_TOP), B(FX, 1.8, F_TOP + 0.07), 0.048, mats.clamp);   // entrada (arriba): aquí llega la manguera de la lavadora
+  cylBetween(B(FX, 1.8, F_BOT - 0.07), B(FX, 1.8, F_BOT), 0.048, mats.clamp);   // salida (abajo): de aquí baja el tubo azul al contenedor
+  for (const z of [F_BOT + 0.2, F_BOT + 0.8]) {
     cylBetween(B(FX, 1.8, z - 0.025), B(FX, 1.8, z + 0.025), 0.118, mats.clamp);
     addMesh(new THREE.BoxGeometry(0.07, 0.06, 0.095), mats.clamp, B(FX, 1.645, z));
   }
 
-  // salida del filtro: sube un poco, cruza hacia el contenedor y baja directo a su tapa
-  cylBetween(B(FX, 1.8, 2.056), B(FX, 1.8, 2.25), 0.03, mats.pipe);
-  addMesh(new THREE.SphereGeometry(0.042, 12, 8), mats.pipe, B(FX, 1.8, 2.25));
-  cylBetween(B(FX, 1.8, 2.25), B(2.75, 1.8, 2.25), 0.03, mats.pipe);
-  addMesh(new THREE.SphereGeometry(0.042, 12, 8), mats.pipe, B(2.75, 1.8, 2.25));
-  cylBetween(B(2.75, 1.8, 2.25), B(2.75, 1.8, 0.98), 0.03, mats.pipe);
-  cylBetween(B(3.05, 1.8, 2.25 - 0.025), B(3.05, 1.8, 2.25 + 0.025), 0.045, mats.clamp);   // soporte del tramo horizontal
-  addMesh(new THREE.BoxGeometry(0.06, 0.06, 0.095), mats.clamp, B(3.05, 1.645, 2.25));
+  // salida del filtro: tubo azul recto hacia abajo, directo a la tapa del contenedor que está debajo
+  cylBetween(B(FX, 1.8, F_BOT - 0.07), B(FX, 1.8, 0.98), 0.03, mats.pipe);
+  cylBetween(B(FX, 1.8, 1.2 - 0.025), B(FX, 1.8, 1.2 + 0.025), 0.045, mats.clamp);       // soporte a la pared
+  addMesh(new THREE.BoxGeometry(0.06, 0.06, 0.095), mats.clamp, B(FX, 1.645, 1.2));
 
   // contenedor: cuerpo translúcido, tapa, base y aros
   const c = (z) => B(CONT.x, CONT.y, z);
@@ -420,8 +419,8 @@ loadFilter(renderer).then(({ group, height }) => {
 });
 
 /* ---------- recorrido del agua: lavadora → manguera → filtro → contenedor ---------- */
-const hose = new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal').getPoints(40);
-const path = hose.concat([B(FX, 1.8, 1.0), B(FX, 1.8, 1.986), B(FX, 1.8, 2.25), B(2.75, 1.8, 2.25), B(2.75, 1.8, 0.72)]);
+const hose = new THREE.CatmullRomCurve3(HOSE_PTS, false, 'centripetal').getPoints(70);
+const path = hose.concat([B(FX, 1.8, F_TOP), B(FX, 1.8, F_BOT), B(FX, 1.8, F_BOT - 0.07), B(FX, 1.8, 0.72)]);   // entra por arriba, baja por el filtro y sale por abajo
 const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + path[i].distanceTo(path[i - 1]));
 const TOTAL = cum[cum.length - 1];
 const S_IN = cum[hose.length], S_OUT = cum[hose.length + 1];         // entrada y salida del filtro
@@ -431,7 +430,7 @@ function pathAt(s, out) {
   const k = (s - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);
   return out.lerpVectors(path[lo], path[hi], k);
 }
-const NP = 70;
+const NP = 90;
 const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(0.024, 8, 6), new THREE.MeshBasicMaterial({ toneMapped: false }), NP);
 drops.visible = false; drops.frustumCulled = false; island.add(drops);
 const DIRTY = new THREE.Color(0xdfe4e8), CLEAN = new THREE.Color(0x35b6ff);
@@ -440,9 +439,9 @@ const tmpV = new THREE.Vector3(), tmpC = new THREE.Color(), tmpO = new THREE.Obj
 /* ---------- etiquetas ---------- */
 const TAGS = [
   { id: 'machine', text: 'Lavadora', sub: 'Descarga agua con jabón', at: B(4.3, 2.05, 1.1) },
-  { id: 'filter',  text: 'Filtro ECO WASH', sub: 'Pegado a la pared, retiene residuos', at: B(FX, 1.8, 1.5) },
-  { id: 'container', text: 'Contenedor', sub: 'Recibe el agua ya filtrada', at: B(2.8, 1.9, 1.02) },
-  { id: 'tap',     text: 'Llave', sub: 'Abre y sale el agua para reutilizarla', at: B(2.8, 2.45, 0.3) },
+  { id: 'filter',  text: 'Filtro ECO WASH', sub: 'Pegado a la pared, retiene residuos', at: B(FX, 1.8, F_BOT + 0.5) },
+  { id: 'container', text: 'Contenedor', sub: 'Recibe el agua ya filtrada', at: B(CONT.x, CONT.y, 0.7) },
+  { id: 'tap',     text: 'Llave', sub: 'Abre y sale el agua para reutilizarla', at: B(CONT.x, 2.45, 0.3) },
 ];
 const labels = document.getElementById('labels');
 TAGS.forEach(t => {
